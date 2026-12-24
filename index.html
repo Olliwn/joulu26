@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1835">
+<link rel="icon" href="./gift.svg">
+<title>Korvatunturi • Santa's Sleigh</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="world" aria-label="3D sleigh ride in Finnish Lapland"></canvas>
+<main id="hud" hidden>
+  <div id="mission" class="panel">
+    <img src="./gift.svg" alt="" width="53">
+    <div><strong id="destination"></strong><div id="progress"></div></div>
+  </div>
+  <header>
+    <div class="banner"><i></i><h1 id="place">Korvatunturi</h1><i></i></div>
+    <div id="region">Santa’s village</div>
+  </header>
+  <div id="buttons">
+    <button id="sound" class="panel" aria-label="Toggle sound" title="Sound (M)">
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 8h4l5-4v16l-5-4H3z"/>
+      <path id="waves" d="M15.5 8q4 4 0 8M18.5 5q7 7 0 14"/>
+      <path id="mute" d="m16 9 6 6m0-6-6 6"/></svg>
+    </button>
+    <button id="pause" class="panel" aria-label="Pause game" title="Pause (Esc)">
+      <svg viewBox="0 0 24 24" stroke="none" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1.6"/><rect x="14" y="4" width="5" height="16" rx="1.6"/></svg>
+    </button>
+  </div>
+  <div id="bearing" hidden><div id="pointer"><svg viewBox="0 0 32 32"><path d="M16 2 29 28 16 21 3 28Z" fill="#ffd266" stroke="#fff6bc" stroke-linejoin="round" stroke-width="2"/></svg></div><span></span></div>
+  <button id="drop" hidden><kbd>E</kbd>Deliver present</button>
+  <div id="toast" role="status" hidden></div>
+  <div id="stats" hidden><span id="speed"></span> · <span id="altitude"></span> · <span id="stars"></span></div>
+  <div id="keys" class="panel">
+    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Drive</span>
+    <span><kbd>Space</kbd>Fly up</span>
+    <span><kbd>C</kbd>Descend</span>
+    <span><kbd>Shift</kbd>Boost</span>
+    <span><kbd>E</kbd>Deliver</span>
+  </div>
+  <div id="touch">
+    <div id="stick" class="panel" aria-label="Drag to drive and steer">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <path d="M51 22 60 13 69 22 M51 98 60 107 69 98 M22 51 13 60 22 69 M98 51 107 60 98 69"/>
+      </svg>
+      <div id="knob"></div>
+    </div>
+    <section>
+      <button data-key="Space"><svg viewBox="0 0 24 24"><path d="m4 12 8-8 8 8m-16 8 8-8 8 8"/></svg>Fly</button>
+      <button data-key="KeyC"><svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7M12 3v12M4 21h16"/></svg>Land</button>
+      <button data-key="ShiftLeft"><svg viewBox="0 0 24 24"><path d="m4 4 8 8-8 8m9-16 8 8-8 8"/></svg>Boost</button>
+      <button data-key="KeyE" id="giftButton"><img src="./gift.svg" alt="">Deliver</button>
+    </section>
+  </div>
+</main>
+<div id="overlay" hidden>
+  <section class="panel dialog" role="dialog" aria-modal="true" aria-labelledby="heading">
+    <img src="./gift.svg" width="67" alt="">
+    <div id="chapter"></div>
+    <h2 id="heading"></h2>
+    <p id="message"></p>
+    <div id="tips">Drive with WASD or the arrow keys. Hold Space to climb, C to land, and Shift to boost. Drag to look around. Follow the golden arrow and press E near each marked house.</div>
+    <button id="continue"></button>
+    <button id="restart">Restart from Korvatunturi</button>
+  </section>
+</div>
+<div id="loader" role="status"><img src="./gift.svg" alt="" width="74">Getting the sleigh ready…</div>
+<noscript>Please enable JavaScript to play.</noscript>
+<script type="module" src="./src/game.js"></script>
+</body></html>
