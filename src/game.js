@@ -1,7 +1,9 @@
+import {makeMap} from './map.js'
+import {world,rounds,Obstacles} from './world.js'
 import {T,Model,Lights,group,sin,cos,abs,min,max,clamp,PI,TAU} from './graphics.js'
-import {landscape,cities,height,shadeForest} from './land.js'
+import {landscape} from './land.js'
 import {makeTeam,gift} from './team.js'
-import {village,house,pine} from './village.js'
+import {village} from './village.js'
 import {makeRoutes} from './routes.js'
 import {Ride,angle} from './ride.js'
 import {makeEffects} from './effects.js'
@@ -24,13 +26,12 @@ try{
   throw error
 }
 const render=createInk(renderer,phone)
-const scene=new T.Scene(),camera=new T.PerspectiveCamera(60,1,.15,1600)
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(60,1,.15,32000)
 camera.rotation.order='YXZ'
-const obstacles=[]
-const land=landscape(scene,phone),team=makeTeam(scene),home=village(scene,obstacles)
-const routes=makeRoutes(scene,house,pine,obstacles,phone)
-shadeForest(obstacles,phone)
-const ride=new Ride(obstacles,routes.stops)
+const {height}=world,obstacles=new Obstacles()
+const land=landscape(scene,phone),team=makeTeam(scene),home=village(scene,obstacles,world)
+const routes=makeRoutes(scene,world,rounds,obstacles,phone)
+const ride=new Ride(world,obstacles,rounds)
 const effects=makeEffects(scene),sound=new Sound()
 let quality=1
 function resize(){
@@ -46,10 +47,14 @@ function resize(){
 resize()
 new ResizeObserver(resize).observe(canvas)
 addEventListener('resize',resize)
-const marker=group(scene),beacon=new Model(),halo=new Lights()
+const marker=group(scene),beacon=new Model(),halo=new Lights(),ring=new Model()
 gift(beacon,0,-.9,0,2,0)
-for(let i=0;i<12;i++)beacon.ball('!ffde55',sin(i*PI/6)*1.9,cos(i*PI/6)*1.9,0,.098)
-beacon.mesh(marker)
+for(let i=0;i<12;i++)ring.ball('!ffde55',sin(i*PI/6)*1.9,cos(i*PI/6)*1.9,0,.098)
+const present=beacon.mesh(marker)
+ring.mesh(marker)
+const compass=new Model()
+compass.star('!ffda46',0,0,-.15,1.26)
+const badge=compass.mesh(marker)
 halo.add(0,0,1.26,6.2,'ffca3f');halo.build(marker)
 const starShape=new Model()
 starShape.star('!fff078',0,0,-.22,1.43)
@@ -72,7 +77,7 @@ function deliveries(dt){
     let p=parcels[i]
     p.age+=dt
     let k=min(1,p.age/.86)
-    p.m.position.set(p.x+(p.target.x-p.x)*k,p.y*(1-k)+8.8*k+6*sin(PI*k),p.z+(p.target.z-p.z)*k)
+    p.m.position.set(p.x+(p.target.x-p.x)*k,p.y*(1-k)+p.target.y*k+6*sin(PI*k),p.z+(p.target.z-p.z)*k)
     p.m.rotation.y=k*TAU
     if(k>=1){
       effects.burst(...p.m.position.toArray())
@@ -82,10 +87,10 @@ function deliveries(dt){
 }
 
 const held=new Set()
-let state='running',clock=0,cycle=0,remaining=0,toastTime=0,hitTime=-10
+let state='shop',clock=0,cycle=0,remaining=0,toastTime=0,hitTime=-10
 let orbit=0,tilt=0,drag=null,intro=1,look=0,startedSound=false
-const read=key=>{try{return localStorage.getItem('korva-'+key)}catch{return null}}
-const save=(key,v)=>{try{localStorage.setItem('korva-'+key,v)}catch{}}
+const read=key=>{try{return localStorage.getItem('yllas-'+key)}catch{return null}}
+const save=(key,v)=>{try{localStorage.setItem('yllas-'+key,v)}catch{}}
 let audio=read('audio')!=='off'
 const setSound=()=>{
   if(startedSound)audio=sound.enable(audio)
@@ -108,71 +113,119 @@ function write(id,text){
 function toast(msg,duration=1.65){
   write('toast',msg);toastTime=clock+duration
 }
-function card(){
-  const city=cities[ride.route]
-  write('destination',city.name)
-  write('progress',ride.delivered+' / '+city.count+' delivered')
+const format=secs=>Math.floor(secs/60)+':'+String(Math.floor(secs%60)).padStart(2,'0')
+let selection=0,priorState
+function select(i){
+  selection=(i+rounds.length)%rounds.length
+  const {name,stops}=rounds[selection],best=Number(read('best-'+selection))
+  write('number','Round '+(selection+1)+' of '+rounds.length+(best?'   ·   ✓ '+format(best):''))
+  write('round',name)
+  write('stops',stops.map(s=>s.name).join('  ·  '))
+  write('launch',stops[0].kind==='peak'?'Fly the fells':'Start round')
+  ride.reset(selection)
 }
-function start(index){
-  ride.reset(index);state='running';intro=1;orbit=look=tilt=0;drag=null
+function release(){
+  held.clear();touch.reset();drag=null
+}
+function resetView(){
+  release()
+  intro=1;orbit=look=tilt=0
   for(const p of parcels)scene.remove(p.m)
   parcels.length=0
-  held.clear();touch.reset()
   el('overlay').hidden=true;el('hud').hidden=false
-  card()
+  toastTime=-1
   sound.update(0,0,false)
-  sound.cue('start')
-  toastTime=0
-  if(index>0)toast('Fly over the village and follow the arrow',4)
 }
+function shop(){
+  state='shop'
+  resetView()
+  el('hud').classList.add('choosing')
+  el('shop').hidden=false
+  select(selection)
+}
+function start(index){
+  state='running'
+  resetView()
+  ride.reset(index)
+  // Face the correct exit before inviting the player to accelerate.
+  if(ride.target&&cos(ride.direction)<0){
+    look=ride.heading=Math.PI;intro=0
+  }
+  el('hud').classList.remove('choosing')
+  el('shop').hidden=true
+  sound.cue('start')
+  if(index<0)toast('Open the map to set a waypoint',4)
+  else if(ride.target.kind==='peak')toast('Pass over each summit to check in',4)
+}
+el('prev').onclick=()=>select(selection-1)
+el('next').onclick=()=>select(selection+1)
+el('launch').onclick=()=>start(selection)
+el('free').onclick=()=>start(-1)
 function deliver(){
-  if(state!=='running')return
-  if(!ride.ready){
-    toast('Get within 20 m of the marked house')
+  if(state!=='running'||ride.mode!=='round')return
+  const target=ride.target,peak=target.kind==='peak'
+  if(!ride.deliver()){
+    toast(peak?'Fly over the marked summit':'Get within 20 m of the gift marker')
     sound.cue('miss');return
   }
-  throwGift(ride.target)
-  ride.delivered++;el('drop').hidden=true;card();sound.cue('deliver')
-  toast('Present delivered!')
+  if(peak)effects.burst(ride.x,ride.y+3,ride.z)
+  else throwGift(target.building||{...target,y:height(target.x,target.z)+4})
+  el('drop').hidden=true;sound.cue('deliver')
+  toast(peak?target.name+'  ✓':'Present delivered!')
   if(!ride.target){
-    state='celebrating';remaining=1.98;held.clear();touch.reset()
+    state='celebrating';remaining=1.98;release()
+    const key='best-'+ride.route,old=Number(read(key))
+    save(key,old>0?min(old,ride.elapsed):ride.elapsed)
     sound.cue('win')
   }
 }
-const format=secs=>Math.floor(secs/60)+':'+String(Math.floor(secs%60)).padStart(2,'0')
 function panel(won){
   state=won?'won':'paused'
-  held.clear();touch.reset();drag=null
-  const index=ride.route,city=cities[index]
-  write('chapter',won?'Delivery complete':'Korvatunturi')
-  write('heading',won?'Kiitos, Santa!':'Game paused')
+  release()
+  const index=ride.route,peaks=ride.stops[0]?.kind==='peak'
+  write('chapter',won?rounds[index].name:'Äkäslompolo')
+  write('heading',won?(peaks?'Seven fells!':'Kiitos, Santa!'):'Game paused')
   if(won){
-    const key='best-'+index,old=Number(read(key))
-    const best=old>0?min(old,ride.elapsed):ride.elapsed
-    save(key,best)
-    write('message',city.name+' received all '+city.count+' presents.\n'+ride.stars+' / 5 stars   ·   '+format(ride.elapsed)+'   ·   Best '+format(best))
-  }else write('message','Deliver '+city.count+' presents to '+city.name+'. Collect five stars along the way for an extra challenge.')
-  write('tips',touchUI()?'Push the left stick forward to drive and sideways to steer. Hold Fly or Land to change height. Follow the arrow and tap Deliver near each marked house.':desktopTips)
+    write('message',ride.delivered+(peaks?' summits visited':' presents delivered')+'  ·  '+ride.stars+' / 5 stars\nTime '+format(ride.elapsed)+'   ·   Best '+format(Number(read('best-'+index))))
+  }else write('message',ride.mode==='return'?'Follow the arrow back to Jounin Kauppa.':ride.mode==='free'?'Free roam · Set a waypoint on the map.':peaks?'Visit all seven summits in order.':rounds[index].name+' · '+ride.delivered+' / '+ride.stops.length+' delivered')
+  write('tips',(touchUI()?'Steer with the stick. Hold Fly or Land to change height. Tap Deliver near the gift marker.':desktopTips)+' The map and arrow follow trails on snow and point directly to your goal in flight.')
   el('tips').hidden=won
-  write('continue',won?'Next flight to '+cities[(index+1)%cities.length].name:'Resume')
+  write('continue',won?'Scenic return':'Resume')
+  write('restart',won?'Instant return to shop':'Return to shop')
   el('overlay').hidden=false;el('hud').hidden=true
   sound.update(0,0,true)
   el('continue').focus({preventScroll:true})
 }
 function resume(){
-  if(state==='won')return start((ride.route+1)%cities.length)
-  if(state==='paused'){
-    state='running';el('overlay').hidden=true;el('hud').hidden=false
-    sound.update(ride.speed,ride.air,false)
-  }
+  if(state==='won')ride.scenic()
+  state='running';el('overlay').hidden=true;el('hud').hidden=false
+  sound.update(ride.speed,ride.air,false)
 }
 function pause(){
   if(state==='running')panel(false)
   else if(state==='paused')resume()
 }
+function closeMap(){
+  state=priorState;atlas.close()
+  el('hud').hidden=false
+  sound.update(ride.speed,ride.air,false)
+}
+const atlas=makeMap(world,closeMap,point=>{
+  ride.waypoint=point&&{...point,name:'Waypoint'}
+  toast(point?'Waypoint set':'Waypoint cleared')
+  ride.navigate(true)
+})
+function toggleMap(){
+  if(state==='map')return closeMap()
+  if(state!=='running'&&state!=='shop')return
+  release();priorState=state;state='map'
+  sound.update(0,0,true)
+  atlas.open(ride);el('hud').hidden=true
+}
+el('map').onclick=toggleMap
 el('pause').onclick=pause
 el('continue').onclick=resume
-el('restart').onclick=()=>start(ride.route)
+el('restart').onclick=shop
 const gameKeys=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyE']
 function press(code){
   if(state!=='running')return
@@ -184,7 +237,13 @@ addEventListener('keydown',e=>{
   if(gameKeys.includes(e.code)&&state==='running')e.preventDefault()
   if(e.repeat)return
   if(e.code==='Escape'||e.code==='KeyP')pause()
-  if(e.code==='KeyM')toggleSound()
+  if(e.code==='KeyM'||state==='map'&&e.code==='Escape')toggleMap()
+  if(e.code==='KeyN')toggleSound()
+  if(state==='shop'){
+    if(e.code==='ArrowLeft')select(selection-1)
+    if(e.code==='ArrowRight')select(selection+1)
+    if(e.code==='Enter'&&!e.target.closest('button'))start(selection)
+  }
   if(gameKeys.includes(e.code))press(e.code)
 })
 addEventListener('keyup',e=>held.delete(e.code))
@@ -217,12 +276,17 @@ function simulate(dt){
   const prior=ride.air,fast=ride.boost
   const steps=Math.ceil(dt*90)
   for(let i=0;i<steps;i++)ride.step(dt/steps,keys)
-  if(ride.bump&&clock>hitTime+3){
-    hitTime=clock;toast(Math.hypot(ride.x,ride.z)>714?'Turn back toward the village':touchUI()?'Hold Fly to climb over':'Hold Space to fly over')
+  if(ride.mode==='return'&&ride.distance()<16){shop();return}
+  if(ride.mode==='free'&&ride.distance()<10){
+    ride.waypoint=null;ride.navigate(true);toast('Waypoint reached');sound.cue('star')
+  }
+  if(ride.ready&&ride.target.kind==='peak')deliver()
+  if((ride.bump||ride.edge)&&clock>hitTime+3){
+    hitTime=clock;toast(ride.edge?'Map edge · Turn back toward Ylläs':touchUI()?'Hold Fly to climb over':'Hold Space to fly over')
   }
   if(prior>0&&!ride.air)sound.cue('land')
   if(!fast&&ride.boost)sound.cue('boost')
-  for(const star of ride.pickups){
+  if(state==='running'&&ride.mode==='round')for(const star of ride.pickups){
     if(!star.collected&&ride.distance(star)<5&&abs(star.y-ride.y-2)<4.3){
       star.collected=true;ride.stars++
       effects.burst(star.x,star.y,star.z);sound.cue('star')
@@ -240,8 +304,9 @@ function follow(dt){
   look+=angle(heading-look)*(1-Math.exp(-dt*9))
   const start=intro*intro*(3-2*intro)
   const yaw=look+orbit+.27+.321*start
-  const a=clamp(air/13)*(1-clamp((92-ride.distance(cities[ride.route]))/50)),radius=10.23+min(2.4,abs(speed)*.056)
-  let lift=4.49+(1-start)*1.45-a*.63
+  const portrait=clamp((1.38-camera.aspect)/.84)
+  const a=clamp(air/13)*(1-clamp((92-ride.distance())/50)),radius=10.23+start*(1.15+6.5*portrait)+min(2.4,abs(speed)*.056)
+  let lift=4.49+start*(.92+2.2*portrait)+(1-start)*1.45-a*.63
   if(air>0)lift+=clamp(air/20)*(1-a)*4
   // Orbit around the middle of the team so the front pair stays in frame.
   const free=clamp(abs(angle(orbit))*1.5)
@@ -249,7 +314,7 @@ function follow(dt){
   let distance=radius
   const cx=px-sin(yaw)*distance,cz=pz+cos(yaw)*distance
   // Pull above nearby roofs when orbiting or reversing between buildings.
-  for(const o of obstacles){
+  for(const o of obstacles.near(cx,cz)){
     if(abs(o.x-cx)>9||abs(o.z-cz)>9)continue
     const d=Math.hypot(o.x-cx,o.z-cz)
     if(d<o.r+2)lift=max(lift,(o.h+height(o.x,o.z)-y+1.5)*clamp((o.r+2-d)/2))
@@ -259,30 +324,39 @@ function follow(dt){
   const length=Math.hypot(radius,lift)
   distance=cos(pitch)*length
   camera.position.set(px-sin(yaw)*distance,y+sin(pitch)*length,pz+cos(yaw)*distance)
-  camera.rotation.set(-pitch+(.28+.04*start-.021*a)*(1-free)+.067*free,-yaw+(.114+.033*start)*(1-free),0)
+  camera.rotation.set(-pitch+(.28+(.04-portrait*.237-.077*clamp((camera.aspect-1.95)*2))*start-.021*a)*(1-free)+.067*free,-yaw+(.114+(.195+.045*portrait)*start)*(1-free),0)
   camera.updateMatrixWorld()
 }
+const places=[world.home,...world.places,...world.peaks]
 function updateHud(){
-  const {x,z,air,started,speed}=ride
-  let place='Lapland',region='Finnish fells'
-  if(Math.hypot(x,z)<45){place='Korvatunturi';region='Santa’s village'}
-  for(const c of cities)if(ride.distance(c)<73){place=c.name;region='City centre'}
+  const {air,started,speed,mode,target}=ride
+  const choosing=state==='shop',peak=ride.stops[0]?.kind==='peak',round=mode==='round'
+  let place='Ylläs',region='Finnish Lapland',closest=115
+  for(const p of places){
+    const d=ride.distance(p)
+    if(d>=closest)continue
+    closest=d
+    place=p===world.home?'Äkäslompolo':p.name
+    region=p===world.home?'Jounin Kauppa':p.kind==='peak'?Math.round(height(p.x,p.z)*7.5+200)+' m summit':p.kind==='lake'?'Frozen lake':'Ylläs · Lapland'
+  }
   write('place',place);write('region',region)
-  el('drop').hidden=!ride.ready
-  el('giftButton').classList.toggle('ready',!!ride.ready)
-  el('toast').hidden=clock>toastTime||ride.ready
+  write('destination',target?.name||(round?'Round complete':'Free roam'))
+  write('progress',round?ride.delivered+' / '+ride.stops.length+(peak?' summits':' delivered')+'  ·  '+format(ride.elapsed):mode==='return'?'Scenic return':target?'Free roam':'Explore Ylläs')
+  el('drop').hidden=choosing||!ride.ready||peak
+  el('giftButton').classList.toggle('ready',!!ride.ready&&!peak)
+  el('giftButton').hidden=!round||peak
+  el('toast').hidden=choosing||clock>toastTime||ride.ready
   el('stats').hidden=!started
   el('hud').classList.toggle('moving',started)
   if(started){
     write('speed',Math.round(abs(speed)*3.6)+' km/h')
-    write('altitude',Math.round(air)+' m')
-    write('stars','★ '+ride.stars+'/5')
+    write('altitude',ride.trail?'Track +20%':Math.round(air)+' m')
+    write('stars',round?'★ '+ride.stars+'/5':air>1?'Flying':'Snow')
   }
   const bearing=el('bearing')
-  bearing.hidden=!ride.target||!started
-  if(ride.target&&started){
-    const arrow=ride.direction-ride.heading-orbit
-    el('pointer').style.transform='rotate('+arrow+'rad)'
+  bearing.hidden=!target||choosing
+  if(target&&!choosing){
+    el('pointer').style.transform='rotate('+(ride.direction-ride.heading-orbit)+'rad)'
     const text=Math.round(ride.distance())+' m'
     if(bearing.lastElementChild.textContent!==text)bearing.lastElementChild.textContent=text
   }
@@ -295,19 +369,23 @@ function draw(dt){
   follow(dt)
   land(camera,cycle,clock)
   home(clock,camera)
-  routes.update(camera)
-  marker.visible=!!target&&ride.distance()<180
+  routes.update(camera,clock)
+  const show=state!=='shop'
+  marker.visible=show&&!!target&&ride.distance()<280
   if(marker.visible){
-    marker.position.set(target.x,11.8+.55*sin(3*clock),target.z)
+    present.visible=ride.mode==='round'&&target.kind!=='peak'
+    badge.visible=!present.visible
+    marker.position.set(target.x,height(target.x,target.z)+13+.55*sin(3*clock),target.z)
     marker.rotation.y=Math.atan2(camera.position.x-target.x,camera.position.z-target.z)
     marker.scale.setScalar(clamp(ride.distance()/34,1,3))
   }
-  ride.pickups.forEach((p,i)=>{
+  for(const star of stars)star.visible=false
+  if(show&&ride.mode==='round')ride.pickups.forEach((p,i)=>{
     const star=stars[i]
     star.visible=!p.collected&&ride.distance(p)<168
     if(star.visible){
       star.position.set(p.x,p.y+.21*sin(clock*3+i),p.z)
-      star.rotation.y=-ride.bearing+.81*sin(clock*2+i)
+      star.rotation.y=-ride.heading+.81*sin(clock*2+i)
     }
   })
   deliveries(dt)
@@ -323,12 +401,12 @@ function frame(now){
   if(now<deadline-1)return
   deadline=Math.max(deadline+1000/60,now+1)
   const elapsed=(now-last)*.001;last=now
-  if(state==='paused'||state==='won')return
+  if(state==='paused'||state==='won'||state==='map')return
   const dt=clamp(elapsed,0,.1)
   clock+=dt
   cycle+=dt
   if(state==='running')simulate(dt)
-  else{
+  else if(state==='celebrating'){
     remaining-=dt
     if(remaining<=0){panel(true);return}
   }
@@ -342,7 +420,7 @@ function frame(now){
     frames=frameTime=0
   }
 }
-card()
+shop()
 draw(0)
 el('loader').hidden=true;el('hud').hidden=false
 requestAnimationFrame(frame)

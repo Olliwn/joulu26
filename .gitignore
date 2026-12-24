@@ -1,2 +1,6 @@
 .DS_Store
 exports/
+.venv/
+__pycache__/
+*.py[cod]
+.yllas-cache/

@@ -130,3 +130,41 @@ p{margin:0 0 16px;color:var(--cream)}
     #continue{margin:0}
   }
 }
+
+#shop{position:absolute;pointer-events:auto;left:var(--left,var(--edge));bottom:var(--bottom,var(--edge));width:min(365px,92vw);border-radius:24px;padding:22px 22px 10px}
+#selection,#choices{display:flex;align-items:center;gap:12px}
+#selection img{width:51px;transform:rotate(-9deg)}
+#number{color:var(--gold);font-size:12px;font-weight:950;letter-spacing:1.3px;text-transform:uppercase}
+#round{font-size:24px;letter-spacing:-.55px;margin:3px 0 0;line-height:1.12}
+#stops{font-size:14px;line-height:1.45;color:#dae6ff;margin:14px 0 18px;text-wrap:pretty}
+#choices{gap:9px}
+#shop button{border-radius:13px;min-height:45px;font-weight:950}
+#prev,#next{font:700 32px/1 Georgia,serif;background:#ffffff12;border:1px solid #ffeca342;color:var(--gold);width:46px;padding-bottom:6px}
+#launch{flex:1;background:linear-gradient(#ffe99f,#ffc664);color:#132441;box-shadow:0 3px 0 #b56b32}
+#free{margin-top:6px;width:100%;background:transparent}
+#free:hover,#prev:hover,#next:hover{background:#ffffff24}
+#overlay a{display:inline-block;color:#d4deec;font-size:12px;margin-top:8px}
+.choosing #touch,.choosing #keys,.choosing #mission,.choosing #pause,.choosing #stats{display:none!important}
+.choosing #region{font-size:13px}
+#bearing{white-space:nowrap}
+@media(max-width:1050px){#shop{width:310px;padding:16px 16px 6px}#round{font-size:20px}#selection img{width:41px}#stops{margin:10px 0;font-size:13px}}
+@media(max-width:760px){#mission img{display:none}#mission{max-width:33vw}#mission strong{font-size:16px}#progress{font-size:12px}}
+@media(max-width:580px){
+ #shop{width:min(94vw,360px);left:50%;transform:translateX(-50%);padding:14px 16px 5px;border-radius:20px}
+ #mission{max-width:calc(100vw - 188px);padding:8px 10px}
+ .choosing header{top:calc(var(--top,16px) + 48px)}
+ .choosing h1{font-size:32px}
+ .choosing #region{font-size:11px}
+ #shop button{min-height:41px}
+ #free{margin-top:3px}
+ #number{font-size:11px}
+}
+@media(orientation:landscape) and (max-height:550px){
+ #shop{width:272px;padding:13px 13px 3px;border-radius:16px}
+ #round{font-size:18px}#number{font-size:10px}#stops{font-size:12px;margin:7px 0}
+ #shop button{min-height:40px}#free{font-size:14px;margin-top:2px}
+ #selection img{width:36px}
+ #hud:not(.choosing) header{display:none}
+ #bearing{top:var(--top,10px)}
+ #mission{max-width:32vw}
+}

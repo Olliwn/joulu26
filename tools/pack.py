@@ -1,13 +1,13 @@
-"""Build portable and GitHub Pages editions with the Python standard library."""
-from pathlib import Path
+"""Build the self-contained Ylläs game and a static GitHub Pages archive."""
 from base64 import b64encode
-from zipfile import ZipFile, ZIP_DEFLATED
+from html import escape
 import json
+from pathlib import Path
 import re
+from zipfile import ZipFile, ZIP_DEFLATED
 
-root = Path(__file__).resolve().parent.parent
-out = root / "exports"
-out.mkdir(exist_ok=True)
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "exports"
 
 
 def data(mime, contents):
@@ -15,33 +15,74 @@ def data(mime, contents):
 
 
 def module(path):
+    # A stable import-map key preserves module identity across the embedded URLs.
     def resolve(match):
-        url = (path.parent / match[2]).resolve().relative_to(root)
-        return f'{match[1]}"korva/{url.as_posix()}"'
-    # Import maps give every embedded module a single stable identifier.
-    source = re.sub(r"""(\bfrom\s*)['"](\.{1,2}/[^'"]+\.js)['"]""", resolve, path.read_text())
+        target = (path.parent / match[2]).resolve().relative_to(ROOT)
+        return f'{match[1]}"yllas/{target.as_posix()}"'
+
+    source = re.sub(r"""(\b(?:from|import)\s*(?:\(\s*)?)['"](\.{1,2}/[^'"]+\.js)['"]""",
+                    resolve, path.read_text(encoding="utf-8"))
     return data("text/javascript", source.encode())
 
 
-files = [root / f for f in ("index.html", "gift.svg", "style.css", ".nojekyll")]
-for folder in ("fonts", "vendor", "src"):
-    files.extend(p for p in sorted((root / folder).iterdir()) if p.is_file() and not p.name.startswith("."))
+def stylesheet(path):
+    css = path.read_text(encoding="utf-8")
+    for font in (ROOT / "fonts").glob("*.woff2"):
+        css = css.replace("./fonts/" + font.name, data("font/woff2", font.read_bytes()))
+    return f"<style>{css}</style>"
 
-with ZipFile(out / "github-pages.zip", "w", ZIP_DEFLATED) as archive:
-    for path in files:
-        archive.write(path, path.relative_to(root))
 
-imports = {"korva/" + p.relative_to(root).as_posix(): module(p) for p in files if p.suffix == ".js"}
-styles = (root / "style.css").read_text()
-for p in files:
-    if p.suffix == ".woff2":
-        styles = styles.replace("./fonts/" + p.name, data("font/woff2", p.read_bytes()))
-licenses = "\n".join(p.read_text() for p in files if p.suffix == ".txt")
-html = (root / "index.html").read_text()
-html = html.replace("./gift.svg", data("image/svg+xml", (root / "gift.svg").read_bytes()))
-html = html.replace('<link rel="stylesheet" href="./style.css">', f"<style>{styles}</style>")
-html = html.replace('<script type="module" src="./src/game.js"></script>',
-                    '<script type="importmap">' + json.dumps({"imports": imports}) + '</script>\n'
-                    '<script type="module">import "korva/src/game.js"</script>')
-html = html.replace("</body>", "<!--\n" + licenses + "\n-->\n</body>")
-(out / "Korvatunturi.html").write_text(html)
+def credits(files):
+    # Browsers can block navigation to data: text URLs. Show the notices in
+    # the same document so even a local file works without a second window.
+    notices = "\n\n".join(p.read_text(encoding="utf-8") for p in files if p.suffix == ".txt")
+    return """
+<dialog id="offline-notices" aria-label="Map credits and licences"
+ style="width:min(90vw,740px);max-height:80dvh;border:1px solid #ffdb84;border-radius:16px;
+ color:#fff7db;background:#102a4b;touch-action:pan-y;overscroll-behavior:contain">
+ <form method="dialog"><button style="background:#ffdb84;color:#102a4b;padding:8px 16px;border-radius:9px">Close</button></form>
+ <pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 Nunito,sans-serif;user-select:text">""" + escape(notices) + """</pre>
+</dialog>
+<script>
+const notices = document.getElementById('offline-notices')
+notices.addEventListener('keydown', event => event.stopPropagation())
+for (const link of document.querySelectorAll('a[href="#offline-notices"]')) {
+  link.addEventListener('click', event => {
+    event.preventDefault()
+    notices.showModal()
+  })
+}
+</script>
+"""
+
+
+def build():
+    OUT.mkdir(exist_ok=True)
+    files = [ROOT / f for f in ("index.html", "gift.svg", "style.css", ".nojekyll", "CREDITS.txt")]
+    for folder in ("fonts", "vendor", "src", "data"):
+        files.extend(p for p in sorted((ROOT / folder).iterdir())
+                     if p.suffix in (".css", ".js", ".txt", ".woff2") and not p.name.startswith("."))
+
+    with ZipFile(OUT / "github-pages.zip", "w", ZIP_DEFLATED) as archive:
+        for path in files:
+            archive.write(path, path.relative_to(ROOT))
+
+    imports = {"yllas/" + p.relative_to(ROOT).as_posix(): module(p)
+               for p in files if p.suffix == ".js"}
+    html = (ROOT / "index.html").read_text(encoding="utf-8")
+    html = html.replace("./gift.svg", data("image/svg+xml", (ROOT / "gift.svg").read_bytes()))
+    html = re.sub(r"""<link\b[^>]*\bhref=['"]\./(style\.css|src/map\.css)['"][^>]*>""",
+                  lambda match: stylesheet(ROOT / match[1]), html)
+    html = html.replace("./CREDITS.txt", "#offline-notices")
+    entry = '<script type="module" src="./src/game.js"></script>'
+    if entry not in html:
+        raise ValueError("Missing game entry script in index.html")
+    html = html.replace(entry,
+                        '<script type="importmap">' + json.dumps({"imports": imports}) + '</script>\n'
+                        '<script type="module">import "yllas/src/game.js"</script>')
+    html = html.replace("</body>", credits(files) + "</body>")
+    (OUT / "Yllas.html").write_text(html, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    build()

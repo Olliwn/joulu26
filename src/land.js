@@ -1,43 +1,137 @@
 import {T,uniforms,random,sin,cos,clamp,TAU,abs,max,min} from './graphics.js'
-export const cities=[
-  {name:'Rovaniemi',x:0,z:-440,count:3},
-  {name:'Sodankylä',x:-390,z:-310,count:4},
-  {name:'Kemijärvi',x:440,z:-365,count:5}
-]
-const fade=v=>{v=clamp(v);return v*v*(3-2*v)}
-export function height(x,z){
-  const r=Math.hypot(x,z)
-  let f=fade((r-45)/76), road=99
-  for(const c of cities){
-    const d=Math.hypot(x-c.x,z-c.z)
-    f*=fade((d-60)/68)
-    road=min(road,abs(x*c.z-z*c.x)/Math.hypot(c.x,c.z))
+import {world} from './world.js'
+// One compact surface mask paints the lanes directly onto the elevation mesh.
+// In the red channel ice is 1, downhill runs are 0.5. Blue is road, green ski.
+function surface(){
+  const canvas=document.createElement('canvas')
+  canvas.width=2304;canvas.height=4096
+  const ctx=canvas.getContext('2d',{alpha:false})
+  const pixels=ctx.createImageData(2304,4096)
+  for(let i=0;i<2304*4096;i++)if(world.water(i%2304-1152,(i/2304|0)-2048)){
+    pixels.data[i*4]=255;pixels.data[i*4+3]=255
   }
-  return f*((.5+.5*sin(x*.045+z*.018)*cos(.042*z))*4+
-    fade((road-12)/70)*(13+10*sin(x*.024+z*.01)+9*cos(z*.032-x*.012)+6*sin(x*.06)*cos(z*.031)))
+  ctx.putImageData(pixels,0,0)
+  ctx.translate(1152,2048);ctx.lineJoin=ctx.lineCap='round'
+  for(const kind of ['slope','road','trail']){
+    const lines=new Path2D()
+    for(const track of world.tracks){
+      if((track.kind==='link'?'road':track.kind)!==kind)continue
+      lines.moveTo(...track.points[0])
+      for(let j=1;j<track.points.length;j++)lines.lineTo(...track.points[j])
+    }
+    function paint(width,color){
+      ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke(lines)
+    }
+    if(kind==='slope')paint(12,'#800000')
+    if(kind==='road'){paint(9,'#0000ff');paint(7,'#0000a0')}
+    if(kind==='trail'){
+      paint(8.6,'#009000');paint(7.4,'#00ff00')
+      paint(3.6,'#003800');paint(2,'#00ff00')
+    }
+  }
+  const tex=new T.CanvasTexture(canvas)
+  tex.flipY=false;tex.anisotropy=4
+  return tex
 }
-// A shared ground texture supplies soft contact shadows across sloped terrain.
-export function shadeForest(obstacles,phone){
-  const size=phone?1024:2048,c=document.createElement('canvas')
-  c.width=c.height=size
-  const ctx=c.getContext('2d')
-  const stamp=document.createElement('canvas')
-  stamp.width=stamp.height=40
-  const brush=stamp.getContext('2d')
-  const g=brush.createRadialGradient(20,20,0,20,20,20)
-  g.addColorStop(0,'#000c');g.addColorStop(.57,'#0007');g.addColorStop(1,'#0000')
-  brush.fillStyle=g;brush.fillRect(0,0,40,40)
-  ctx.translate(size/2,size/2)
-  ctx.scale(size/1650,size/1650)
-  for(const {x,z,r} of obstacles){
-    const w=r*1.93+.76
-    ctx.drawImage(stamp,x-w*1.19,z-w,w*2.46,w*1.9)
+
+// Concentric grids double their spacing out to the regional horizon.
+// Each inner edge fits the finer grid, including when their centres differ.
+function terrain(scene,phone){
+  const ground=new T.ShaderMaterial({
+    uniforms:{...uniforms,lanes:{value:surface()},home:{value:new T.Vector2(world.home.x,world.home.z)}},
+    vertexShader:`varying vec3 p;
+      void main(){
+        p=position;
+        vec2 delta=p.xz-cameraPosition.xz;
+        p.y-=dot(delta,delta)*.000000589;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+    varying vec3 p;
+    uniform float day;
+    uniform vec3 haze;
+    uniform sampler2D lanes;
+    uniform vec2 home;
+    void main(){
+      float dist=length(cameraPosition-p);
+      vec3 n=normalize(cross(dFdx(p),dFdy(p)));
+      float light=dot(n,vec3(-.54,.8,.26));
+      vec3 col=mix(vec3(.51,.63,.84),vec3(.91,.95,1.),day);
+      col+=(light-.8)*.46;
+      vec2 uv=p.xz;
+      vec3 mask=texture2D(lanes,uv/vec2(2304.,4096.)+.5).rgb;
+      if(abs(uv.x)>1073.||abs(uv.y)>2007.)mask=vec3(0.);
+      float ice=smoothstep(.65,.91,mask.r);
+      float meadow=max(max(mask.g,mask.b),mask.r);
+      float detail=1.-smoothstep(25.,100.,dist);
+      float noise=sin(uv.x*1.2+sin(uv.y*2.))+sin(uv.y*3.+sin(uv.x*.9));
+      col+=.037*step(1.15,noise)*detail;
+      col-=vec3(.22,.11,.03)*ice;
+      col+=.044*step(1.55,sin(uv.x*.65+uv.y*.87)+cos(.63*uv.y))*ice;
+      col-=vec3(.26,.247,.205)*mask.b;
+      float groomed=smoothstep(.015,.2,mask.g);
+      col+=groomed*(vec3(.03,.078,.067)-vec3(.31,.29,.21)*(1.-mask.g));
+      col+=.073*step(.33,mask.r)*(1.-ice);
+      vec2 h=uv-home;
+      float glow=max(0.,1.-length(h-vec2(-9.,-12.))*.09)+max(0.,1.-length(h-vec2(11.,-8.))*.14);
+      col+=glow*vec3(.29,.115,-.036)*(1.-day);
+      float forest=(1.-smoothstep(15.,27.,p.y+sin(uv.x*.05)*2.))*(1.-min(1.,meadow*3.));
+      col-=vec3(.28,.24,.18)*forest*smoothstep(90.,300.,dist);
+      float fog=1.-exp(-dist*mix(.00072,.00038,smoothstep(14.,90.,cameraPosition.y)));
+      col=mix(col,haze,fog);
+      gl_FragColor=vec4(col,1.);
+    }`
+  })
+  const half=phone?24:32,width=half*2+1
+  const layers=[]
+  for(let step=2;step*half<=16384;step*=2){
+    const g=new T.BufferGeometry()
+    const p=new T.BufferAttribute(new Float32Array(width*width*3),3)
+    g.setAttribute('position',p)
+    const index=new T.BufferAttribute(new Uint16Array(half*half*24),1)
+    g.setIndex(index)
+    const mesh=new T.Mesh(g,ground)
+    mesh.frustumCulled=false;scene.add(mesh)
+    layers.push({step,p,index,g,x:Infinity,z:Infinity})
   }
-  const tex=new T.CanvasTexture(c)
-  tex.flipY=false;uniforms.shadowMap={value:tex}
+  return cam=>{
+    let inner=null
+    for(const layer of layers){
+      const {step,p,index,g}=layer
+      const snap=step*4,x=Math.round(cam.x/snap)*snap,z=Math.round(cam.z/snap)*snap
+      if(x!==layer.x||z!==layer.z){
+        layer.x=x;layer.z=z
+        let k=0
+        for(let j=-half;j<=half;j++)for(let i=-half;i<=half;i++){
+          const u=x+step*i,v=z+step*j
+          let y=world.height(u,v)
+          // Match the coarser neighbour at odd edge vertices.
+          if(abs(i)===half&&j%2)y=(world.height(u,v-step)+world.height(u,v+step))*.5
+          if(abs(j)===half&&i%2)y=(world.height(u-step,v)+world.height(u+step,v))*.5
+          p.setXYZ(k++,u,y,v)
+        }
+        p.needsUpdate=true
+      }
+      const ox=inner?(inner.x-x)/step:0,oz=inner?(inner.z-z)/step:0
+      if(layer.ox!==ox||layer.oz!==oz){
+        layer.ox=ox;layer.oz=oz
+        let k=0
+        for(let j=-half;j<half;j++)for(let i=-half;i<half;i++){
+          if(inner&&abs(i+.5-ox)<half/2&&abs(j+.5-oz)<half/2)continue
+          const a=(j+half)*width+i+half,b=a+width,idx=index.array
+          idx[k++]=a;idx[k++]=b;idx[k++]=a+1
+          idx[k++]=b;idx[k++]=b+1;idx[k++]=a+1
+        }
+        index.needsUpdate=true
+        g.setDrawRange(0,k)
+      }
+      inner=layer
+    }
+  }
 }
 export function landscape(scene,phone){
-  const sky=new T.Mesh(new T.SphereGeometry(960,48,24),new T.ShaderMaterial({
+  const sunset=new T.Vector3(.45,.07,.055)
+  const sky=new T.Mesh(new T.SphereGeometry(24500,48,24),new T.ShaderMaterial({
     uniforms,side:T.BackSide,depthWrite:false,
     vertexShader:`varying vec3 dir;
       void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -81,75 +175,7 @@ export function landscape(scene,phone){
     }`
   }))
   sky.renderOrder=-10;scene.add(sky)
-  // Distant rounded, snow-striped fell ranges.
-  const ranges=[]
-  for(let j=0;j<2;j++){
-    const g=new T.PlaneGeometry(1,1,220,phone?6:16),p=g.attributes.position
-    for(let i=0;i<p.count;i++){
-      const a=(p.getX(i)+.5)*TAU, b=p.getY(i)+.5
-      const h=(j?72:68)+(j?21:32)*cos(a*7+j*4)+12*sin(16*a)+7*sin(29*a+j)+2*cos(78*a)
-      const r=(j?370:540)-155*(1-b)**.93
-      p.setXYZ(i,sin(a)*r,h*b-17,-cos(a)*r)
-    }
-    const m=new T.Mesh(g,new T.ShaderMaterial({
-      side:T.DoubleSide,uniforms,depthWrite:false,
-      vertexShader:`varying vec3 p;
-        void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader:`uniform vec3 haze;varying vec3 p;
-        void main(){
-          vec3 n=normalize(cross(dFdx(p),dFdy(p)));
-          float l=dot(n,vec3(-.63,.7,.32));
-          float a=length(p.xz);
-          vec3 col=haze*(.57+.15*step(.45,l)+.17*step(.78,l));
-          float cap=smoothstep(46.,52.,p.y+7.*sin(.16*p.x)+6.*sin(.18*p.z)+3.*cos(.39*p.z));
-          col+=vec3(.27,.285,.29)*cap*(.42+.52*max(l,0.));
-          gl_FragColor=vec4(mix(col,haze,clamp((a-180.)/480.,0.,.87)),1.);
-        }`
-    }))
-    m.renderOrder=-9+j;scene.add(m);ranges.push(m)
-  }
-  const ground=new T.ShaderMaterial({
-    uniforms,
-    vertexShader:`varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader:`
-      varying vec3 p;uniform float day;uniform vec3 haze;uniform sampler2D shadowMap;
-      float hash(vec2 p){return fract(sin(dot(p,vec2(71.32,141.85)))*14312.51);}
-      void main(){
-        float dist=length(cameraPosition-p);
-        vec3 n=normalize(cross(dFdx(p),dFdy(p)));
-        float light=dot(n,vec3(-.54,.8,.26));
-        vec3 col=mix(vec3(.485,.595,.793),vec3(.88,.934,1.),day);
-        col+=(light-.8)*.28;
-        vec2 uv=p.xz;
-        col-=vec3(.19,.18,.136)*texture2D(shadowMap,uv/1650.+.5).a;
-        float path=min(abs(uv.x),min(abs(dot(uv,vec2(.622,-.783))),abs(dot(uv,vec2(.638,.77)))))+.29*sin(uv.y*.56);
-        float noise=sin(uv.x*1.2+sin(uv.y*2.))+sin(uv.y*3.+sin(uv.x*.9));
-        col+=vec3(.058,.056,.06)*smoothstep(5.9,7.3,path+noise*.34);
-        col-=.055*smoothstep(14.,43.,length(uv))*(1.-smoothstep(.075,.136,abs(path-1.1)))*(1.-smoothstep(28.,95.,dist));
-        col+=.041*step(1.1,noise);
-        vec2 grain=uv*vec2(2.,4.);
-        float k=hash(floor(grain));
-        float speck=length(fract(grain)-.5);
-        if(speck<.19 && k>.92)col+=k>.96?.12:-.064;
-        float glow=max(0.,1.-length(uv-vec2(-8.,-12.))*.11)+max(0.,1.-length(uv-vec2(11.,-8.))*.14);
-        col+=glow*vec3(.29,.115,-.036);
-        col=mix(col,haze,1.-exp(-.003*dist-.000024*dist*dist));
-        gl_FragColor=vec4(col,1.);
-      }`
-  })
-  // The same elevation grid in smaller patches keeps unseen terrain off the GPU.
-  const tileSize=1650/7
-  const patches=[]
-  for(let x=-3;x<=3;x++)for(let z=-3;z<=3;z++){
-    const land=new T.PlaneGeometry(tileSize,tileSize,28,28)
-    land.rotateX(-Math.PI/2)
-    land.translate(x*tileSize,0,z*tileSize)
-    const pts=land.attributes.position
-    for(let i=0;i<pts.count;i++)pts.setY(i,height(pts.getX(i),pts.getZ(i)))
-    const tile=new T.Mesh(land,ground)
-    patches.push({tile,x:x*tileSize,z:z*tileSize})
-    scene.add(tile)
-  }
+  const updateTerrain=terrain(scene,phone)
   const r=random(908),flakes=new Float32Array((phone?980:1900)*3)
   for(let i=0;i<flakes.length;i++)flakes[i]=r()*42
   const g=new T.BufferGeometry()
@@ -170,13 +196,10 @@ export function landscape(scene,phone){
   }))
   snow.frustumCulled=false;snow.renderOrder=4;scene.add(snow)
   return (cam,t,motion)=>{
-    for(const {tile,x,z} of patches){
-      tile.visible=abs(cam.position.x-x)<510&&abs(cam.position.z-z)<510
-    }
+    updateTerrain(cam.position)
     sky.position.copy(cam.position)
-    for(const m of ranges)m.position.set(cam.position.x,0,cam.position.z)
     const d=clamp(.48-.73*cos(t*TAU/210))
     uniforms.day.value=d;uniforms.time.value=motion
-    uniforms.haze.value.set(.395+.43*d,.537+.27*d,.762+.147*d)
+    uniforms.haze.value.set(.266+.70*d,.357+.51*d,.68+.05*d).addScaledVector(sunset,d*(1-d)*4)
   }
 }

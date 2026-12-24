@@ -9,7 +9,7 @@ export const uniforms={
   day:{value:0}, time:{value:0}, haze:{value:new T.Vector3(.4,.55,.78)}
 }
 const fog = `
-float fog=1.-exp(-.003*max(0.,dist-12.)-0.000014*dist*dist);
+float fog=1.-exp(-.0015*max(0.,dist-18.)-0.000008*dist*dist);
 col=mix(col,haze,fog);
 `
 const material = new T.ShaderMaterial({
@@ -20,8 +20,12 @@ const material = new T.ShaderMaterial({
   varying vec3 pos;
   void main(){
     paint=tint;
-    pos=(modelMatrix*vec4(position,1.)).xyz-cameraPosition;
-    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    vec4 p=vec4(position,1.);
+    #ifdef USE_INSTANCING
+    p=instanceMatrix*p;
+    #endif
+    pos=(modelMatrix*p).xyz-cameraPosition;
+    gl_Position=projectionMatrix*modelViewMatrix*p;
   }`,
   fragmentShader:`
   uniform vec3 haze;

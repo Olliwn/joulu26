@@ -1,0 +1,7 @@
+numpy>=2,<2.3
+scipy>=1.14
+rasterio>=1.4
+pyproj>=3.6
+shapely>=2.1
+osmium>=4.0
+requests>=2.32
