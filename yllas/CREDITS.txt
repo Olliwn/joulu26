@@ -1,0 +1,44 @@
+Ylläs · Santa’s Sleigh
+Map credits and licences
+
+Roads, ski trails, lifts, slopes, water, buildings and place names
+© OpenStreetMap contributors. The Finland extract from Geofabrik carries
+the OpenStreetMap replication timestamp 2026-12-23 21:21 UTC.
+https://www.openstreetmap.org/copyright
+https://download.geofabrik.de/europe/finland.html
+
+The derived database in data/features.js is distributed under the Open
+Database License (ODbL) 1.0. It includes reprojected and simplified paths,
+a connected route network with added shop access, selected building
+centres and landmarks, delivery locations and a rasterised water mask.
+The complete derived database ships with the game. In the standalone HTML
+it is the base64-encoded JavaScript module named yllas/data/features.js.
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Local terrain and map relief
+Contains data from the National Land Survey of Finland, Elevation model
+10 m (2019), obtained from CSC’s Paituli service. The source tiles were
+mosaicked, rotated and resampled at 15 m spacing, then quantised and
+compressed for data/terrain.js. The map derives its contours and shading
+from this grid. The source is licensed under Creative Commons Attribution
+4.0 International (CC BY 4.0).
+https://paituli.csc.fi/
+https://www.maanmittauslaitos.fi/en/maps-and-spatial-data/datasets-and-interfaces/product-descriptions/elevation-model-10-m
+https://creativecommons.org/licenses/by/4.0/
+
+Distant terrain
+The regional horizon in data/horizon.js uses Copernicus DEM GLO-90
+resampled to a 240 m grid and compressed for the game.
+produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved
+https://doi.org/10.5270/ESA-c5d3d65
+https://registry.opendata.aws/copernicus-dem/
+https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM
+
+Graphics and type
+Three.js r179 © 2010–2025 three.js authors, MIT License.
+Fraunces © 2020 The Fraunces Project Authors, SIL Open Font License 1.1.
+Nunito © 2014 The Nunito Project Authors, SIL Open Font License 1.1.
+The game includes the full licence texts for Three.js and both fonts.
+
+This is an illustrated game world. Its map, trails and guidance are for
+play only. They do not indicate current access, snow or ice conditions.
